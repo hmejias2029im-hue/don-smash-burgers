@@ -16,6 +16,8 @@ const CONFIG = {
   freeDeliveryThreshold: 25,
   // Costo de envío a domicilio cuando el subtotal no llega al mínimo de envío gratis:
   deliveryFee: 2.5,
+  // Tiempo estimado de entrega mostrado solo en modalidad Delivery:
+  deliveryEta: "25–40 min",
   // Máximo de unidades por producto en el carrito:
   maxQtyPerItem: 99,
   // Clave de localStorage (formato [{ id, qty }]; se mantiene v1 para no perder carritos guardados):
@@ -371,6 +373,8 @@ function renderCart() {
   const subtotalEl = document.getElementById("cart-subtotal");
   const deliveryRowEl = document.getElementById("cart-delivery-row");
   const deliveryEl = document.getElementById("cart-delivery");
+  const etaRowEl = document.getElementById("cart-eta-row");
+  const etaEl = document.getElementById("cart-eta");
   const totalEl = document.getElementById("cart-total");
   const shippingBar = document.getElementById("free-shipping-bar");
 
@@ -402,6 +406,7 @@ function renderCart() {
     listContainer.innerHTML = "";
     summaryEl.hidden = true;
     if (deliveryRowEl) deliveryRowEl.hidden = true;
+    if (etaRowEl) etaRowEl.hidden = true;
     if (shippingBar) shippingBar.textContent = "";
     if (clearBtn) clearBtn.hidden = true;
     return;
@@ -462,6 +467,11 @@ function renderCart() {
     }
   }
 
+  if (etaRowEl && etaEl) {
+    etaEl.textContent = CONFIG.deliveryEta;
+    etaRowEl.hidden = totals.method !== "delivery";
+  }
+
   if (totalEl) totalEl.textContent = formatCents(totals.totalCents);
 
   if (shippingBar) {
@@ -483,12 +493,16 @@ function renderCart() {
   }
 }
 
+// Reinicia la animación CSS sin forzar reflow síncrono (sin leer offsetWidth).
 function bumpCartTrigger() {
   const trigger = document.getElementById("header-cart-trigger");
   if (!trigger) return;
   trigger.classList.remove("is-bumped");
-  void trigger.offsetWidth;
-  trigger.classList.add("is-bumped");
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      trigger.classList.add("is-bumped");
+    });
+  });
 }
 
 function showToast(message) {
@@ -661,16 +675,16 @@ function hydrateWhatsAppLinks() {
 }
 
 /* ==========================================================================
-   Navegación móvil, Acordeón FAQ y Scroll Reveal
+   Navegación móvil, Acordeón FAQ, Scroll Reveal y Mapa diferido
    ========================================================================== */
-function setupMobileMenu() {
+function setupMobileMenu(desktopQuery) {
   const toggle = document.getElementById("menu-toggle");
   const drawer = document.getElementById("mobile-nav");
   if (!toggle || !drawer) return;
 
   // Con el drawer abierto, el resto de la página no recibe foco ni clics (atributo inert).
   const behindDrawer = document.querySelectorAll("main, footer.site-footer, .whatsapp-float");
-  const desktop = window.matchMedia("(min-width: 960px)");
+  const desktop = desktopQuery || window.matchMedia("(min-width: 960px)");
 
   function setOpen(isOpen, { restoreFocus = false } = {}) {
     toggle.setAttribute("aria-expanded", String(isOpen));
@@ -709,8 +723,8 @@ function setupMobileMenu() {
 }
 
 function setupFaqAccordion() {
-  const triggers = document.querySelectorAll(".faq-trigger");
-  triggers.forEach((btn) => {
+  const triggers = Array.from(document.querySelectorAll(".faq-trigger"));
+  triggers.forEach((btn, index) => {
     btn.addEventListener("click", () => {
       const expanded = btn.getAttribute("aria-expanded") === "true";
       const panelId = btn.getAttribute("aria-controls");
@@ -729,18 +743,32 @@ function setupFaqAccordion() {
       btn.setAttribute("aria-expanded", String(!expanded));
       if (panel) panel.hidden = expanded;
     });
+
+    btn.addEventListener("keydown", (e) => {
+      let targetIndex = null;
+      if (e.key === "ArrowDown") targetIndex = (index + 1) % triggers.length;
+      else if (e.key === "ArrowUp") targetIndex = (index - 1 + triggers.length) % triggers.length;
+      else if (e.key === "Home") targetIndex = 0;
+      else if (e.key === "End") targetIndex = triggers.length - 1;
+
+      if (targetIndex !== null) {
+        e.preventDefault();
+        triggers[targetIndex].focus();
+      }
+    });
   });
 }
 
-function setupScrollReveal() {
+function setupScrollReveal(prefersReduced) {
   const elements = document.querySelectorAll(".reveal");
   if (!elements.length) return;
 
-  const prefersReduced = window.matchMedia(
-    "(prefers-reduced-motion: reduce)"
-  ).matches;
+  const reduced =
+    typeof prefersReduced === "boolean"
+      ? prefersReduced
+      : window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  if (prefersReduced || !("IntersectionObserver" in window)) {
+  if (reduced || !("IntersectionObserver" in window)) {
     elements.forEach((el) => el.classList.add("is-visible"));
     return;
   }
@@ -772,6 +800,37 @@ function setupMarqueePause() {
   });
 }
 
+// Carga el iframe de Google Maps solo cuando la persona se acerca a #ubicacion.
+function setupLazyMap() {
+  const iframe = document.querySelector(".map-frame iframe[data-src]");
+  if (!iframe) return;
+
+  const loadMap = () => {
+    const src = iframe.dataset.src;
+    if (!src) return;
+    iframe.src = src;
+    iframe.removeAttribute("data-src");
+  };
+
+  if (!("IntersectionObserver" in window)) {
+    loadMap();
+    return;
+  }
+
+  const target = iframe.closest("#ubicacion") || iframe;
+  const observer = new IntersectionObserver(
+    (entries, obs) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        loadMap();
+        obs.disconnect();
+      }
+    },
+    { rootMargin: "300px 0px" }
+  );
+
+  observer.observe(target);
+}
+
 /* ==========================================================================
    Eventos delegados & Inicialización
    ========================================================================== */
@@ -788,6 +847,23 @@ function setupEventListeners() {
     filterContainer.querySelector('[aria-pressed="true"]')?.focus();
     const count = document.querySelectorAll("#menu-grid .product-card").length;
     announce(`${count} ${count === 1 ? "producto" : "productos"} en ${state.activeCategory}`);
+  });
+
+  filterContainer?.addEventListener("keydown", (e) => {
+    const buttons = Array.from(filterContainer.querySelectorAll("[data-category]"));
+    const currentIndex = buttons.indexOf(document.activeElement);
+    if (currentIndex === -1) return;
+
+    let targetIndex = null;
+    if (e.key === "ArrowRight") targetIndex = (currentIndex + 1) % buttons.length;
+    else if (e.key === "ArrowLeft") targetIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+    else if (e.key === "Home") targetIndex = 0;
+    else if (e.key === "End") targetIndex = buttons.length - 1;
+
+    if (targetIndex !== null) {
+      e.preventDefault();
+      buttons[targetIndex].focus();
+    }
   });
 
   // Botones Agregar en menú y promociones
@@ -846,15 +922,16 @@ function setupEventListeners() {
     ?.addEventListener("submit", handleCheckoutSubmit);
 }
 
-function setupWhatsAppScrollBehavior() {
+function setupWhatsAppScrollBehavior(initialScrollY, wideQuery) {
   const waBtn = document.querySelector(".whatsapp-float");
   if (!waBtn) return;
 
   // Debe coincidir con el breakpoint del CSS (icono circular por debajo de 900px)
-  const isWide = window.matchMedia("(min-width: 900px)");
+  const isWide = wideQuery || window.matchMedia("(min-width: 900px)");
 
-  let lastY = window.scrollY;
+  let lastY = typeof initialScrollY === "number" ? initialScrollY : window.scrollY;
   let stopTimer = null;
+  let scrollRafId = 0;
   const visibleSections = new Set();
 
   function syncWhatsAppVisibility(hiddenByScroll) {
@@ -893,35 +970,48 @@ function setupWhatsAppScrollBehavior() {
   window.addEventListener(
     "scroll",
     () => {
-      if (isWide.matches) {
-        syncWhatsAppVisibility(false);
-        return;
-      }
+      if (scrollRafId) return;
+      // Agrupa lectura de scrollY y escritura de clases dentro del mismo frame
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = 0;
+        if (isWide.matches) {
+          syncWhatsAppVisibility(false);
+          return;
+        }
 
-      const currentY = window.scrollY;
-      const scrollingDown = currentY > lastY && currentY > 80;
-      syncWhatsAppVisibility(scrollingDown);
-      lastY = currentY;
+        const currentY = window.scrollY;
+        const scrollingDown = currentY > lastY && currentY > 80;
+        lastY = currentY;
+        syncWhatsAppVisibility(scrollingDown);
 
-      if (stopTimer) clearTimeout(stopTimer);
-      stopTimer = setTimeout(() => {
-        syncWhatsAppVisibility(false);
-      }, 450);
+        if (stopTimer) clearTimeout(stopTimer);
+        stopTimer = setTimeout(() => {
+          syncWhatsAppVisibility(false);
+        }, 450);
+      });
     },
     { passive: true }
   );
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  // 1. Fase de lecturas de layout/media queries ANTES de escribir en el DOM (evita forced reflow)
+  const initialScrollY = window.scrollY;
+  const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wideMediaQuery = window.matchMedia("(min-width: 900px)");
+  const desktopMediaQuery = window.matchMedia("(min-width: 960px)");
+
+  // 2. Fase de escrituras del DOM y registro de observadores/eventos
   hydrateWhatsAppLinks();
   renderCategoryFilters();
   renderMenu();
   syncAddressField();
   renderCart();
-  setupMobileMenu();
+  setupMobileMenu(desktopMediaQuery);
   setupFaqAccordion();
   setupEventListeners();
-  setupScrollReveal();
+  setupScrollReveal(prefersReduced);
   setupMarqueePause();
-  setupWhatsAppScrollBehavior();
+  setupWhatsAppScrollBehavior(initialScrollY, wideMediaQuery);
+  setupLazyMap();
 });
