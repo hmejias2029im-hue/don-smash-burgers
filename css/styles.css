@@ -16,7 +16,7 @@
   --accent-mustard-hover: #ffd35c;
 
   --text-cream: #fff4e0;
-  --text-muted: #cbbba2;
+  --text-muted: #d8cbb8; /* Contraste ~10.1:1 sobre #222222 y ~12.4:1 sobre #0e0e0e (WCAG AA >= 4.5:1) */
   --text-dark: #0e0e0e;
 
   --success: #34d399;
@@ -47,6 +47,27 @@
   --container-max: 1200px;
   --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition-med: 320ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* --- Fotos: proporciones y entonación común (ajusta solo aquí) --- */
+  --ratio-menu: 16 / 10;          /* tarjetas del menú */
+  --ratio-gallery-tile: 1 / 1;    /* celda normal de la galería */
+  --ratio-gallery-wide: 2 / 1;    /* celda ancha de la galería */
+  --photo-contrast: 1.07;
+  --photo-saturate: 1.06;
+  --photo-brightness: 0.93;
+  --photo-warmth: 0.06;           /* sepia leve: calienta las fotos claras */
+  --photo-overlay: linear-gradient(
+    180deg,
+    rgba(24, 12, 4, 0.06),
+    rgba(24, 12, 4, 0.16)
+  );                              /* "none" para desactivarlo */
+
+  /* --- Botón flotante de WhatsApp --- */
+  --wa-size: 44px;
+  --wa-offset: 16px;
+  --order-bar-h: 0px;             /* si algún día hay barra de pedido fija, pon aquí su alto */
+  --wa-bottom: calc(var(--wa-offset) + var(--order-bar-h) + env(safe-area-inset-bottom, 0px));
+  --wa-clearance: calc(var(--wa-size) + var(--wa-bottom) + 16px);
 
   color-scheme: dark;
 }
@@ -168,7 +189,10 @@ figure {
 }
 
 .section {
-  padding-block: 68px;
+  --section-pad-y: 68px;
+  padding-block: var(--section-pad-y);
+  /* Deja libre el hueco del botón flotante de WhatsApp al final de cada sección */
+  padding-bottom: max(var(--section-pad-y), var(--wa-clearance));
   position: relative;
 }
 
@@ -804,6 +828,7 @@ section[id] {
    ========================================================================== */
 .promos-section {
   padding-block: 56px;
+  padding-bottom: max(56px, var(--wa-clearance));
   background: var(--bg-elevated);
 }
 
@@ -948,7 +973,7 @@ section[id] {
 
 .product-media {
   position: relative;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: var(--ratio-menu);
   background: var(--bg-surface);
   overflow: hidden;
 }
@@ -1428,7 +1453,7 @@ section[id] {
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(2, 1fr);
-  grid-auto-rows: 175px;
+  grid-auto-rows: auto; /* la altura la dicta el aspect-ratio de cada celda */
   grid-auto-flow: dense;
 }
 
@@ -1436,15 +1461,20 @@ section[id] {
   position: relative;
   border-radius: var(--radius-md);
   overflow: hidden;
+  aspect-ratio: var(--ratio-gallery-tile);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
 }
 
 .gallery-item--wide {
   grid-column: span 2;
+  aspect-ratio: var(--ratio-gallery-wide);
 }
 
+/* Absoluta: la foto rellena la celda sin influir en la altura de la fila */
 .gallery-item img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1465,6 +1495,27 @@ section[id] {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-cream);
+  z-index: 2;
+}
+
+/* Unificación visual de fotos (solo CSS): mismo filtro y velo cálido en menú,
+   galería, "Nosotros" y hero. Ajusta las variables --photo-* de :root. */
+.product-media img,
+.gallery-item img,
+.about-media img,
+.hero-photo-frame img {
+  filter: contrast(var(--photo-contrast)) saturate(var(--photo-saturate))
+    brightness(var(--photo-brightness)) sepia(var(--photo-warmth));
+}
+
+.product-media::after,
+.gallery-item::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--photo-overlay);
+  pointer-events: none;
 }
 
 /* ==========================================================================
@@ -1664,7 +1715,7 @@ a.contact-value {
    12. Footer
    ========================================================================== */
 #ubicacion {
-  padding-bottom: 80px;
+  padding-bottom: max(80px, var(--wa-clearance));
 }
 
 .site-footer {
@@ -1715,20 +1766,33 @@ a.contact-value {
   color: var(--text-muted);
 }
 
+.footer-demo-note {
+  margin-top: 16px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.footer-demo-note strong {
+  color: var(--accent-mustard);
+  font-weight: 600;
+}
+
 /* ==========================================================================
    13. Botón flotante de WhatsApp & Toast
    ========================================================================== */
 .whatsapp-float {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 950;
+  right: max(var(--wa-offset), env(safe-area-inset-right, 0px));
+  bottom: var(--wa-bottom);
+  z-index: 950; /* por encima de barra de pedido y contenido; por debajo de header (1000) y drawer (999) */
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: 48px;
-  height: 48px;
+  width: var(--wa-size);
+  height: var(--wa-size);
   padding: 0;
   background: #25d366;
   color: #061c0e;
@@ -1745,7 +1809,7 @@ a.contact-value {
 .whatsapp-float.is-hidden-scroll,
 .whatsapp-float.is-hidden-area {
   opacity: 0;
-  transform: translateY(72px);
+  transform: translateY(calc(100% + var(--wa-bottom) + 8px));
   pointer-events: none;
   visibility: hidden; /* también lo saca del orden de tabulación */
   transition:
@@ -1766,7 +1830,7 @@ a.contact-value {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 84px;
+  bottom: calc(var(--wa-clearance) - 4px);
   margin-inline: auto;
   width: fit-content;
   max-width: calc(100% - 32px);
@@ -1941,9 +2005,9 @@ a.contact-value {
   }
 
   .gallery-grid {
+    --ratio-gallery-wide: 16 / 10; /* en móvil la primera foto es algo más alta */
     grid-template-columns: repeat(2, 1fr);
     gap: 12px;
-    grid-auto-rows: auto;
   }
 
   .gallery-item--wide {
@@ -1952,11 +2016,11 @@ a.contact-value {
 
   .gallery-item:first-child {
     grid-column: span 2;
-    aspect-ratio: 16 / 10;
+    aspect-ratio: var(--ratio-gallery-wide);
   }
 
   .gallery-item:not(:first-child) {
-    aspect-ratio: 1 / 1;
+    aspect-ratio: var(--ratio-gallery-tile);
   }
 
   .gallery-caption {
@@ -2002,7 +2066,6 @@ a.contact-value {
   }
   .gallery-grid {
     grid-template-columns: repeat(2, 1fr);
-    grid-auto-rows: 230px;
     gap: 16px;
   }
   .gallery-item--wide {
@@ -2031,7 +2094,7 @@ a.contact-value {
 
 @media (min-width: 960px) {
   .section {
-    padding-block: 88px;
+    --section-pad-y: 88px;
   }
   .nav-desktop {
     display: flex;
@@ -2078,8 +2141,11 @@ a.contact-value {
   }
   .gallery-grid {
     grid-template-columns: repeat(4, 1fr);
-    grid-auto-rows: 240px;
     gap: 16px;
+  }
+  /* En 4 columnas la celda ancha se estira a la altura de las celdas vecinas */
+  .gallery-item--wide {
+    aspect-ratio: auto;
   }
   .location-grid {
     grid-template-columns: 0.9fr 1.1fr;
@@ -2094,4 +2160,167 @@ a.contact-value {
   .site-footer {
     padding-bottom: 96px;
   }
+}
+
+/* ==========================================================================
+   Accesibilidad: tamaños mínimos, contraste, áreas táctiles, foco y mapa
+   ========================================================================== */
+
+/* 1. Textos pequeños: mínimo 13 px (0.8125rem) y contraste AA asegurado */
+.product-category-label,
+.brand-tag,
+.stamp span,
+.cart-item-price,
+.review-author span,
+.contact-label,
+.footer-bottom,
+.footer-demo-note,
+.field-error,
+.form-feedback {
+  font-size: max(0.8125rem, 13px);
+  line-height: 1.45;
+  opacity: 1;
+}
+
+.product-category-label,
+.product-desc,
+.brand-tag,
+.cart-item-price,
+.review-author span,
+.contact-label,
+.footer-bottom,
+.footer-demo-note {
+  color: var(--text-muted);
+}
+
+.footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.9375rem;
+}
+
+/* 2. Iconos de Delivery y Recoger en colores de marca */
+.method-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 14px;
+}
+
+.method-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: var(--accent-fire);
+  transition: color var(--transition-fast);
+}
+
+.method-option input:checked + .method-label .method-icon {
+  color: var(--accent-mustard);
+}
+
+/* 3. Áreas táctiles mínimas de 44x44 px en móvil */
+.add-btn,
+.filter-btn,
+.qty-btn,
+.remove-btn,
+.menu-toggle,
+.cart-trigger,
+.faq-trigger,
+.marquee-toggle,
+.mobile-nav-link,
+.social-pill {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.qty-btn,
+.remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.cart-item-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 4. Foco visible coherente en controles interactivos */
+button:focus-visible,
+a:focus-visible,
+.form-input:focus-visible,
+.form-textarea:focus-visible,
+.filter-btn:focus-visible,
+.faq-trigger:focus-visible {
+  outline: 3px solid var(--accent-mustard);
+  outline-offset: 3px;
+}
+
+.method-option input:focus-visible + .method-label {
+  outline: 3px solid var(--accent-mustard);
+  outline-offset: 3px;
+}
+
+/* 5. Mapa integrado con borde de marca y esquinas redondeadas */
+.map-frame {
+  border: 2px solid var(--accent-mustard);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-hard);
+  background-color: var(--bg-surface);
+}
+
+.map-frame iframe {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  border: 0;
+}
+
+/* 6. Respeto a prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .marquee-track {
+    animation: none !important;
+    transform: none !important;
+    justify-content: center;
+  }
+
+  /* Muestra solo el primer bloque para evitar texto duplicado estático */
+  .marquee-group + .marquee-group,
+  .marquee-set + .marquee-set,
+  .marquee-toggle {
+    display: none !important;
+  }
+
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   Rendimiento: omite layout y pintado inicial de secciones fuera de pantalla
+   ========================================================================== */
+main > section:not(#inicio),
+.site-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
 }
