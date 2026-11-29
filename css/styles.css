@@ -25,6 +25,8 @@
   /* Bordes y sombras */
   --border-subtle: rgba(255, 244, 224, 0.12);
   --border-strong: rgba(255, 197, 49, 0.4);
+  /* Borde de campos de formulario: 4.3:1 sobre #222 (WCAG 1.4.11 pide 3:1) */
+  --border-control: #8a8578;
   --shadow-hard: 4px 4px 0px #000000;
   --shadow-hard-accent: 4px 4px 0px var(--accent-fire);
   --shadow-hard-mustard: 4px 4px 0px var(--accent-mustard);
@@ -45,6 +47,8 @@
   --container-max: 1200px;
   --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition-med: 320ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  color-scheme: dark;
 }
 
 /* ==========================================================================
@@ -301,7 +305,7 @@ section[id] {
 }
 
 .btn--sm {
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 16px;
   font-size: 1.05rem;
 }
@@ -395,8 +399,7 @@ section[id] {
   right: 0;
   z-index: 1000;
   height: var(--header-height);
-  background: rgba(14, 14, 14, 0.92);
-  backdrop-filter: blur(10px);
+  background: rgba(14, 14, 14, 0.97);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -413,6 +416,7 @@ section[id] {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  min-height: 44px;
 }
 
 .brand-mark {
@@ -461,6 +465,11 @@ section[id] {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-cream);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   padding-block: 6px;
   position: relative;
   transition: color var(--transition-fast);
@@ -470,7 +479,7 @@ section[id] {
   content: "";
   position: absolute;
   left: 0;
-  bottom: 0;
+  bottom: 6px;
   width: 0;
   height: 2px;
   background: var(--accent-fire);
@@ -496,7 +505,7 @@ section[id] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 6px 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
@@ -709,6 +718,7 @@ section[id] {
 
 /* Marquesina animada */
 .marquee-wrap {
+  position: relative;
   background: var(--accent-mustard);
   color: var(--text-dark);
   border-top: 3px solid #000;
@@ -737,6 +747,47 @@ section[id] {
 
 .marquee-dot {
   color: var(--accent-fire);
+}
+
+/* Los "sets" no alteran el layout animado; solo se usan en la versión estática */
+.marquee-set {
+  display: contents;
+}
+
+.marquee-wrap.is-paused .marquee-track {
+  animation-play-state: paused;
+}
+
+/* Botón de pausa (WCAG 2.2.2: movimiento automático de más de 5 s) */
+.marquee-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--text-dark);
+  color: var(--accent-mustard);
+  border: 2px solid #000;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.marquee-toggle:focus-visible {
+  outline: 3px solid var(--accent-mustard);
+  outline-offset: -6px;
+}
+
+.marquee-toggle .icon-play,
+.marquee-toggle[aria-pressed="true"] .icon-pause {
+  display: none;
+}
+
+.marquee-toggle[aria-pressed="true"] .icon-play {
+  display: block;
 }
 
 @keyframes marqueeScroll {
@@ -820,9 +871,14 @@ section[id] {
   display: flex;
   gap: 10px;
   overflow-x: auto;
-  padding-right: 32px;
+  /* Espacio interno para que el aro de foco y la sombra de .is-active no se recorten */
+  padding: 6px 32px 10px 6px;
+  margin: -6px 0 -10px -6px;
   scrollbar-width: none;
-  -ms-overflow-style: none;
+}
+
+.menu-controls:empty {
+  min-height: 72px;
 }
 
 .menu-controls::-webkit-scrollbar {
@@ -864,6 +920,11 @@ section[id] {
   display: grid;
   gap: 22px;
   grid-template-columns: 1fr;
+}
+
+/* Reserva espacio hasta que JS pinta las tarjetas (evita salto de diseño) */
+.menu-grid:empty {
+  min-height: 70vh;
 }
 
 .product-card {
@@ -1012,6 +1073,7 @@ section[id] {
   text-transform: uppercase;
   margin-bottom: 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -1046,7 +1108,7 @@ section[id] {
   border: 1px solid var(--border-subtle);
 }
 
-.cart-item-info h4 {
+.cart-item-info h3 {
   font-family: var(--font-condensed);
   font-size: 1.2rem;
   letter-spacing: 0.04em;
@@ -1069,8 +1131,8 @@ section[id] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 38px;
-  min-height: 38px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-carbon);
@@ -1168,10 +1230,16 @@ section[id] {
   min-height: 46px;
   padding: 10px 14px;
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   color: var(--text-cream);
   transition: border-color var(--transition-fast);
+}
+
+.form-input::placeholder,
+.form-textarea::placeholder {
+  color: #a79d8c; /* ≥ 4.5:1 sobre #222 */
+  opacity: 1;
 }
 
 .form-textarea {
@@ -1218,7 +1286,7 @@ section[id] {
   padding: 10px;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-control);
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
@@ -1239,6 +1307,22 @@ section[id] {
   font-size: 0.9rem;
   color: #ff9a9a;
   min-height: 20px;
+}
+
+/* Error de validación junto a cada campo */
+.field-error {
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: #ff9a9a;
+}
+
+.field-error[hidden] {
+  display: none;
+}
+
+.form-input.is-invalid,
+.form-textarea.is-invalid {
+  border-color: var(--danger);
 }
 
 /* ==========================================================================
@@ -1468,6 +1552,10 @@ section[id] {
   color: var(--accent-mustard);
 }
 
+.faq-trigger:focus-visible {
+  outline-offset: -6px;
+}
+
 .faq-icon {
   font-size: 1.4rem;
   color: var(--accent-fire);
@@ -1524,6 +1612,12 @@ section[id] {
 .contact-value {
   font-size: 1.05rem;
   color: var(--text-cream);
+}
+
+a.contact-value {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .social-links {
@@ -1587,8 +1681,14 @@ section[id] {
 .footer-links {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   color: var(--text-muted);
+}
+
+.footer-links a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .footer-links a:hover {
@@ -1647,6 +1747,11 @@ section[id] {
   opacity: 0;
   transform: translateY(72px);
   pointer-events: none;
+  visibility: hidden; /* también lo saca del orden de tabulación */
+  transition:
+    transform var(--transition-fast),
+    opacity var(--transition-fast),
+    visibility 0s linear var(--transition-fast);
 }
 
 .whatsapp-float:hover {
@@ -1659,31 +1764,48 @@ section[id] {
 
 .toast {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 84px;
-  transform: translate(-50%, 20px);
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  transform: translateY(20px);
   z-index: 960;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 18px;
+  padding: 8px 8px 8px 18px;
   background: var(--bg-elevated);
   border: 2px solid var(--accent-mustard);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-soft);
   opacity: 0;
+  visibility: hidden; /* oculto = no enfocable */
   pointer-events: none;
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
-  white-space: nowrap;
+  transition:
+    opacity var(--transition-fast),
+    transform var(--transition-fast),
+    visibility 0s linear var(--transition-fast);
 }
 
 .toast.is-visible {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translateY(0);
+  visibility: visible;
   pointer-events: auto;
+  transition:
+    opacity var(--transition-fast),
+    transform var(--transition-fast),
+    visibility 0s;
 }
 
 .toast-link {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding-inline: 8px;
   color: var(--accent-mustard);
   font-weight: 700;
   text-decoration: underline;
@@ -1715,6 +1837,31 @@ section[id] {
   }
   .marquee-track {
     animation: none;
+    width: 100%;
+    justify-content: center;
+  }
+  .marquee-group {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding-right: 0;
+  }
+  /* Solo un grupo y un set: texto estático y legible, sin recorte */
+  .marquee-group + .marquee-group,
+  .marquee-set + .marquee-set {
+    display: none;
+  }
+  .marquee-set {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 18px;
+  }
+  .marquee-set .marquee-dot:last-child {
+    display: none;
+  }
+  .marquee-toggle {
+    display: none;
   }
   .reveal {
     opacity: 1;
@@ -1732,6 +1879,41 @@ section[id] {
 /* ==========================================================================
    Media Queries (Móvil específico < 600px, Tablet & Desktop)
    ========================================================================== */
+@media (max-width: 389px) {
+  .header-inner {
+    gap: 8px;
+  }
+  .header-actions {
+    gap: 8px;
+  }
+  .brand {
+    gap: 8px;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .brand-name {
+    font-size: 1rem;
+  }
+  .brand-tag {
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+  }
+}
+
+@media (max-width: 479px) {
+  .cart-panel,
+  .checkout-panel {
+    padding: 16px;
+  }
+  /* Con controles de 44px la info del producto quedaba en ~56px de ancho: se apilan */
+  .cart-item {
+    grid-template-columns: 1fr;
+  }
+  .cart-item-controls {
+    justify-content: flex-end;
+  }
+}
+
 @media (max-width: 599px) {
   .hero-stamp {
     width: 72px;
@@ -1834,6 +2016,7 @@ section[id] {
     opacity: 1;
     transform: none;
     pointer-events: auto;
+    visibility: visible;
   }
   .whatsapp-float {
     width: auto;

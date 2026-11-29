@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hmejias2029im-hue.github.io/don-smash-burgers/sitemap.xml

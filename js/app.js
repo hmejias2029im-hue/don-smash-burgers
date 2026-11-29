@@ -9,11 +9,16 @@ const CONFIG = {
   // Número de WhatsApp en formato internacional sin "+", espacios ni guiones (Miami, EE.UU.):
   whatsappNumber: "13055550198",
   whatsappDisplay: "+1 305 555 0198",
+  // Mensaje inicial prellenado para los botones "Pedir por WhatsApp":
+  whatsappGreeting: "¡Hola Don Smash Burgers! Quiero hacer un pedido 🍔",
   currency: "$",
   // Envío gratis cuando el subtotal es igual o mayor a este monto (0 para desactivar):
   freeDeliveryThreshold: 25,
-  // Costo base de envío cuando el pedido es menor o igual al mínimo de envío gratis:
+  // Costo de envío a domicilio cuando el subtotal no llega al mínimo de envío gratis:
   deliveryFee: 2.5,
+  // Máximo de unidades por producto en el carrito:
+  maxQtyPerItem: 99,
+  // Clave de localStorage (formato [{ id, qty }]; se mantiene v1 para no perder carritos guardados):
   storageKey: "don_smash_burgers_cart_v1",
 };
 
@@ -32,14 +37,18 @@ function loadCart() {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    // Descarta entradas corruptas (id no textual o cantidad inválida)
-    return parsed.filter(
-      (item) =>
-        item &&
-        typeof item.id === "string" &&
-        Number.isInteger(item.qty) &&
-        item.qty > 0
-    );
+
+    // Valida cada entrada, descarta productos que ya no existen en el catálogo,
+    // une duplicados y limita la cantidad máxima.
+    const merged = new Map();
+    for (const item of parsed) {
+      if (!item || typeof item.id !== "string") continue;
+      if (!Number.isInteger(item.qty) || item.qty <= 0) continue;
+      if (!getProductById(item.id)) continue;
+      const qty = Math.min(CONFIG.maxQtyPerItem, (merged.get(item.id) || 0) + item.qty);
+      merged.set(item.id, qty);
+    }
+    return Array.from(merged, ([id, qty]) => ({ id, qty }));
   } catch {
     return [];
   }
@@ -47,17 +56,30 @@ function loadCart() {
 
 function saveCart() {
   try {
-    localStorage.setItem(CONFIG.storageKey, JSON.stringify(state.cart));
+    if (state.cart.length === 0) {
+      localStorage.removeItem(CONFIG.storageKey);
+    } else {
+      localStorage.setItem(CONFIG.storageKey, JSON.stringify(state.cart));
+    }
   } catch {
-    // Silenciar errores de almacenamiento en navegación privada estricta
+    // Silenciar errores de almacenamiento (modo privado estricto o cuota llena)
   }
 }
 
 /* ==========================================================================
    Utilidades
    ========================================================================== */
+// Dinero en centavos (enteros) para evitar errores de redondeo decimal.
+function toCents(amount) {
+  return Math.round(Number(amount) * 100);
+}
+
+function formatCents(cents) {
+  return `${CONFIG.currency}${(cents / 100).toFixed(2)}`;
+}
+
 function formatMoney(amount) {
-  return `${CONFIG.currency}${Number(amount).toFixed(2)}`;
+  return formatCents(toCents(amount));
 }
 
 function escapeHtml(str) {
@@ -82,6 +104,46 @@ function getBadgeClass(badge) {
 
 function getProductById(id) {
   return (window.PRODUCTS || []).find((item) => item.id === id);
+}
+
+// Anuncia un mensaje a lectores de pantalla (región #sr-status, role="status").
+function announce(message) {
+  const el = document.getElementById("sr-status");
+  if (!el) return;
+  el.textContent = "";
+  setTimeout(() => {
+    el.textContent = message;
+  }, 50);
+}
+
+// Actualiza solo el texto de los botones "Agregar" sin reconstruir las tarjetas:
+// conserva el foco del teclado y evita volver a pintar todas las imágenes.
+function syncMenuButtons() {
+  document.querySelectorAll(".add-btn[data-add-id]").forEach((btn) => {
+    if (btn.classList.contains("is-added")) return;
+    const inCart = state.cart.find((c) => c.id === btn.dataset.addId);
+    btn.textContent = inCart ? `Agregar (+${inCart.qty})` : "Agregar";
+  });
+}
+
+// Re-pinta el carrito y devuelve el foco al mismo control (o al más cercano si ya no existe).
+function rerenderCartKeepingFocus() {
+  const active = document.activeElement;
+  let attr = null;
+  let id = null;
+  if (active && active.closest && active.closest("#cart-items-container")) {
+    attr = ["data-qty-dec", "data-qty-inc", "data-remove-id"].find((a) => active.hasAttribute(a));
+    id = attr ? active.getAttribute(attr) : null;
+  }
+
+  renderCart();
+  if (!attr) return;
+
+  const target =
+    document.querySelector(`#cart-items-container [${attr}="${CSS.escape(id)}"]`) ||
+    document.querySelector("#cart-items-container [data-remove-id]") ||
+    document.querySelector("#cart-empty a");
+  if (target) target.focus();
 }
 
 /* ==========================================================================
@@ -184,6 +246,10 @@ function addToCart(productId, triggerButton) {
   if (!product) return;
 
   const existing = state.cart.find((item) => item.id === productId);
+  if (existing && existing.qty >= CONFIG.maxQtyPerItem) {
+    showToast(`Máximo ${CONFIG.maxQtyPerItem} unidades de "${product.name}" por pedido`);
+    return;
+  }
   if (existing) {
     existing.qty += 1;
   } else {
@@ -192,24 +258,26 @@ function addToCart(productId, triggerButton) {
 
   saveCart();
   renderCart();
-  renderMenu();
+  syncMenuButtons();
   bumpCartTrigger();
   showToast(`"${product.name}" agregado al pedido`);
 
   if (triggerButton) {
+    // El texto original se guarda solo la primera vez (con clics rápidos no se queda en "¡Agregado!").
+    if (!triggerButton.classList.contains("is-added")) {
+      triggerButton.dataset.originalText = triggerButton.textContent.trim();
+    }
     triggerButton.classList.add("is-added");
-    const originalText = triggerButton.textContent;
     triggerButton.textContent = "¡Agregado!";
-    setTimeout(() => {
+    clearTimeout(triggerButton._resetTimer);
+    triggerButton._resetTimer = setTimeout(() => {
       triggerButton.classList.remove("is-added");
-      // Actualizar texto si sigue en DOM
-      if (document.body.contains(triggerButton)) {
-        const current = state.cart.find((c) => c.id === productId);
-        // Solo las tarjetas del menú muestran el contador "(+n)"; los demás
-        // botones (p. ej. el de la promo) recuperan su texto original.
-        const isMenuButton = triggerButton.closest(".product-card");
-        triggerButton.textContent =
-          current && isMenuButton ? `Agregar (+${current.qty})` : originalText;
+      // Solo las tarjetas del menú muestran el contador "(+n)"; los demás
+      // botones (p. ej. el de la promo) recuperan su texto original.
+      if (triggerButton.classList.contains("add-btn")) {
+        syncMenuButtons();
+      } else {
+        triggerButton.textContent = triggerButton.dataset.originalText || "Agregar";
       }
     }, 650);
   }
@@ -219,28 +287,40 @@ function updateQuantity(productId, delta) {
   const idx = state.cart.findIndex((item) => item.id === productId);
   if (idx === -1) return;
 
-  state.cart[idx].qty += delta;
-  if (state.cart[idx].qty <= 0) {
+  const product = getProductById(productId);
+  const newQty = Math.min(CONFIG.maxQtyPerItem, state.cart[idx].qty + delta);
+  const removed = newQty <= 0;
+  if (removed) {
     state.cart.splice(idx, 1);
+  } else {
+    state.cart[idx].qty = newQty;
   }
 
   saveCart();
-  renderCart();
-  renderMenu();
+  rerenderCartKeepingFocus();
+  syncMenuButtons();
+  if (product) {
+    announce(removed ? `${product.name} eliminado del pedido` : `${product.name}: ${newQty} en el pedido`);
+  }
 }
 
 function removeFromCart(productId) {
+  const product = getProductById(productId);
   state.cart = state.cart.filter((item) => item.id !== productId);
   saveCart();
-  renderCart();
-  renderMenu();
+  rerenderCartKeepingFocus();
+  syncMenuButtons();
+  if (product) announce(`${product.name} eliminado del pedido`);
 }
 
 function clearCart() {
   state.cart = [];
   saveCart();
   renderCart();
-  renderMenu();
+  syncMenuButtons();
+  announce("Pedido vaciado");
+  // El botón "Vaciar" desaparece: el foco pasa al enlace del carrito vacío.
+  document.querySelector("#cart-empty a")?.focus();
 }
 
 function getSelectedMethod() {
@@ -249,30 +329,34 @@ function getSelectedMethod() {
 }
 
 function calculateTotals() {
-  let subtotal = 0;
+  let subtotalCents = 0;
   let totalItems = 0;
 
   for (const item of state.cart) {
     const product = getProductById(item.id);
     if (!product) continue;
-    subtotal += product.price * item.qty;
+    subtotalCents += toCents(product.price) * item.qty;
     totalItems += item.qty;
   }
 
   const method = getSelectedMethod();
-  const qualifiesFreeDelivery = subtotal >= CONFIG.freeDeliveryThreshold;
-  const deliveryCost =
+  const thresholdCents = toCents(CONFIG.freeDeliveryThreshold);
+  const freeDeliveryEnabled = thresholdCents > 0;
+  const qualifiesFreeDelivery = freeDeliveryEnabled && subtotalCents >= thresholdCents;
+  const deliveryCents =
     method === "delivery" && totalItems > 0 && !qualifiesFreeDelivery
-      ? CONFIG.deliveryFee
+      ? toCents(CONFIG.deliveryFee)
       : 0;
 
   return {
-    subtotal,
+    subtotalCents,
     totalItems,
     method,
+    freeDeliveryEnabled,
     qualifiesFreeDelivery,
-    deliveryCost,
-    total: subtotal + deliveryCost,
+    remainingCents: Math.max(0, thresholdCents - subtotalCents),
+    deliveryCents,
+    totalCents: subtotalCents + deliveryCents,
   };
 }
 
@@ -294,6 +378,17 @@ function renderCart() {
 
   if (badge) {
     badge.textContent = String(totals.totalItems);
+  }
+
+  // El aria-label del enlace reemplaza su contenido, así que incluye el contador.
+  const cartTrigger = document.getElementById("header-cart-trigger");
+  if (cartTrigger) {
+    cartTrigger.setAttribute(
+      "aria-label",
+      totals.totalItems > 0
+        ? `Ir al carrito de pedido, ${totals.totalItems} ${totals.totalItems === 1 ? "producto" : "productos"}`
+        : "Ir al carrito de pedido"
+    );
   }
 
   if (submitBtn) {
@@ -320,13 +415,13 @@ function renderCart() {
     .map((item) => {
       const product = getProductById(item.id);
       if (!product) return "";
-      const lineTotal = product.price * item.qty;
+      const lineTotalCents = toCents(product.price) * item.qty;
 
       return `
         <div class="cart-item" data-cart-id="${escapeHtml(item.id)}">
           <div class="cart-item-info">
-            <h4>${escapeHtml(product.name)}</h4>
-            <p class="cart-item-price">${formatMoney(product.price)} c/u &bull; Subtotal: <strong>${formatMoney(lineTotal)}</strong></p>
+            <h3>${escapeHtml(product.name)}</h3>
+            <p class="cart-item-price">${formatMoney(product.price)} c/u &bull; Subtotal: <strong>${formatCents(lineTotalCents)}</strong></p>
           </div>
           <div class="cart-item-controls">
             <button
@@ -355,7 +450,7 @@ function renderCart() {
     })
     .join("");
 
-  if (subtotalEl) subtotalEl.textContent = formatMoney(totals.subtotal);
+  if (subtotalEl) subtotalEl.textContent = formatCents(totals.subtotalCents);
 
   if (deliveryRowEl && deliveryEl) {
     if (totals.method === "pickup") {
@@ -363,11 +458,11 @@ function renderCart() {
     } else {
       deliveryRowEl.hidden = false;
       deliveryEl.textContent =
-        totals.deliveryCost === 0 ? "GRATIS" : formatMoney(totals.deliveryCost);
+        totals.deliveryCents === 0 ? "GRATIS" : formatCents(totals.deliveryCents);
     }
   }
 
-  if (totalEl) totalEl.textContent = formatMoney(totals.total);
+  if (totalEl) totalEl.textContent = formatCents(totals.totalCents);
 
   if (shippingBar) {
     if (totals.method === "pickup") {
@@ -378,10 +473,12 @@ function renderCart() {
       shippingBar.className = "free-shipping-bar is-unlocked";
       shippingBar.textContent =
         "¡Desbloqueaste ENVÍO GRATIS en tu pedido!";
-    } else {
-      const remaining = Math.max(0, CONFIG.freeDeliveryThreshold - totals.subtotal);
+    } else if (totals.freeDeliveryEnabled) {
       shippingBar.className = "free-shipping-bar";
-      shippingBar.textContent = `Te faltan ${formatMoney(remaining)} para envío gratis`;
+      shippingBar.textContent = `Te faltan ${formatCents(totals.remainingCents)} para envío gratis`;
+    } else {
+      shippingBar.className = "free-shipping-bar";
+      shippingBar.textContent = "";
     }
   }
 }
@@ -401,6 +498,7 @@ function showToast(message) {
 
   toastMsg.textContent = message;
   toast.classList.add("is-visible");
+  announce(message);
 
   if (state.toastTimer) {
     clearTimeout(state.toastTimer);
@@ -422,6 +520,99 @@ function syncAddressField() {
   const isDelivery = method === "delivery";
   addressGroup.hidden = !isDelivery;
   addressInput.required = isDelivery;
+  if (!isDelivery) setFieldError(addressInput, "customer-address-error", "");
+}
+
+// Muestra u oculta el mensaje de error junto a un campo (accesible con aria-invalid).
+function setFieldError(input, errorId, message) {
+  if (!input) return;
+  const errorEl = document.getElementById(errorId);
+  if (message) {
+    input.setAttribute("aria-invalid", "true");
+    input.classList.add("is-invalid");
+    if (errorEl) {
+      errorEl.textContent = message;
+      errorEl.hidden = false;
+    }
+  } else {
+    input.removeAttribute("aria-invalid");
+    input.classList.remove("is-invalid");
+    if (errorEl) {
+      errorEl.textContent = "";
+      errorEl.hidden = true;
+    }
+  }
+}
+
+// Valida nombre y (solo en delivery) dirección. Devuelve los valores limpios.
+function validateCheckoutForm(method) {
+  const nameInput = document.getElementById("customer-name");
+  const addressInput = document.getElementById("customer-address");
+  const notesInput = document.getElementById("customer-notes");
+
+  const name = (nameInput?.value || "").trim();
+  const address = (addressInput?.value || "").trim();
+  const notes = (notesInput?.value || "").trim();
+
+  let nameError = "";
+  if (!name) {
+    nameError = "Escribe tu nombre para que sepamos a quién entregar el pedido.";
+  } else if (name.length < 2) {
+    nameError = "El nombre es muy corto. Escribe al menos 2 letras.";
+  }
+
+  let addressError = "";
+  if (method === "delivery") {
+    if (!address) {
+      addressError = "Indica tu dirección de entrega (calle, número o referencia).";
+    } else if (address.length < 5) {
+      addressError = "La dirección es muy corta. Agrega calle, número o referencia.";
+    }
+  }
+
+  setFieldError(nameInput, "customer-name-error", nameError);
+  setFieldError(addressInput, "customer-address-error", addressError);
+
+  const firstInvalid = nameError ? nameInput : addressError ? addressInput : null;
+  return { valid: !firstInvalid, firstInvalid, name, address, notes };
+}
+
+function buildWhatsAppOrderMessage(totals, { name, address, notes }) {
+  const isDelivery = totals.method === "delivery";
+  const lines = [
+    `🍔 *NUEVO PEDIDO - ${CONFIG.businessName.toUpperCase()}*`,
+    "",
+    `👤 *Cliente:* ${name}`,
+    `🚚 *Modalidad:* ${isDelivery ? "Delivery" : "Recoger en local"}`,
+  ];
+
+  if (isDelivery) {
+    lines.push(`📍 *Dirección:* ${address}`);
+  }
+
+  lines.push("", "*Detalle del pedido:*");
+  for (const item of state.cart) {
+    const product = getProductById(item.id);
+    if (!product) continue;
+    const lineCents = toCents(product.price) * item.qty;
+    lines.push(`• ${item.qty}x ${product.name} - ${formatCents(lineCents)}`);
+  }
+
+  lines.push("", `Subtotal: ${formatCents(totals.subtotalCents)}`);
+  if (isDelivery) {
+    lines.push(
+      `Envío: ${totals.deliveryCents === 0 ? "GRATIS" : formatCents(totals.deliveryCents)}`
+    );
+  } else {
+    lines.push("Envío: sin costo (retiro en local)");
+  }
+  lines.push(`💰 *TOTAL:* ${formatCents(totals.totalCents)}`);
+
+  if (notes) {
+    lines.push("", `📝 *Notas:* ${notes}`);
+  }
+
+  return lines.join("\n");
 }
 
 function handleCheckoutSubmit(event) {
@@ -438,76 +629,30 @@ function handleCheckoutSubmit(event) {
     return;
   }
 
-  const nameInput = document.getElementById("customer-name");
-  const addressInput = document.getElementById("customer-address");
-  const notesInput = document.getElementById("customer-notes");
-
-  const name = (nameInput?.value || "").trim();
-  const address = (addressInput?.value || "").trim();
-  const notes = (notesInput?.value || "").trim();
-
-  if (!name) {
-    if (feedback) feedback.textContent = "Por favor, escribe tu nombre.";
-    nameInput?.focus();
+  const result = validateCheckoutForm(totals.method);
+  if (!result.valid) {
+    result.firstInvalid?.focus();
     return;
   }
 
-  if (totals.method === "delivery" && !address) {
-    if (feedback) {
-      feedback.textContent =
-        "Por favor, indica tu dirección para el delivery.";
-    }
-    addressInput?.focus();
-    return;
-  }
-
-  const lines = [
-    `🍔 *NUEVO PEDIDO - ${CONFIG.businessName.toUpperCase()}*`,
-    "",
-    `👤 *Cliente:* ${name}`,
-    `🚚 *Modalidad:* ${totals.method === "delivery" ? "Delivery" : "Recoger en local"}`,
-  ];
-
-  if (totals.method === "delivery") {
-    lines.push(`📍 *Dirección:* ${address}`);
-  }
-
-  lines.push("", "*Detalle del pedido:*");
-  for (const item of state.cart) {
-    const product = getProductById(item.id);
-    if (!product) continue;
-    lines.push(
-      `• ${item.qty}x ${product.name} (${formatMoney(product.price * item.qty)})`
-    );
-  }
-
-  lines.push("");
-  lines.push(`Subtotal: ${formatMoney(totals.subtotal)}`);
-  if (totals.method === "delivery") {
-    lines.push(
-      `Envío: ${totals.deliveryCost === 0 ? "GRATIS" : formatMoney(totals.deliveryCost)}`
-    );
-  }
-  lines.push(`💰 *TOTAL:* ${formatMoney(totals.total)}`);
-
-  if (notes) {
-    lines.push("", `📝 *Notas:* ${notes}`);
-  }
-
-  const encodedMessage = encodeURIComponent(lines.join("\n"));
-  const whatsappUrl = `https://wa.me/${CONFIG.whatsappNumber}?text=${encodedMessage}`;
+  const message = buildWhatsAppOrderMessage(totals, result);
+  const whatsappUrl = `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(message)}`;
 
   window.open(whatsappUrl, "_blank", "noopener,noreferrer");
 }
 
 function hydrateWhatsAppLinks() {
-  const genericMsg = encodeURIComponent(
-    `¡Hola ${CONFIG.businessName}! Quiero hacer un pedido 🍔`
-  );
+  const genericMsg = encodeURIComponent(CONFIG.whatsappGreeting);
   const directUrl = `https://wa.me/${CONFIG.whatsappNumber}?text=${genericMsg}`;
 
   document.querySelectorAll("[data-wa-link]").forEach((anchor) => {
     anchor.setAttribute("href", directUrl);
+    anchor.setAttribute("target", "_blank");
+    anchor.setAttribute("rel", "noopener noreferrer");
+  });
+
+  document.querySelectorAll("[data-tel-link]").forEach((anchor) => {
+    anchor.setAttribute("href", `tel:+${CONFIG.whatsappNumber}`);
   });
 
   document.querySelectorAll("[data-wa-display]").forEach((el) => {
@@ -523,11 +668,23 @@ function setupMobileMenu() {
   const drawer = document.getElementById("mobile-nav");
   if (!toggle || !drawer) return;
 
-  function setOpen(isOpen) {
+  // Con el drawer abierto, el resto de la página no recibe foco ni clics (atributo inert).
+  const behindDrawer = document.querySelectorAll("main, footer.site-footer, .whatsapp-float");
+  const desktop = window.matchMedia("(min-width: 960px)");
+
+  function setOpen(isOpen, { restoreFocus = false } = {}) {
     toggle.setAttribute("aria-expanded", String(isOpen));
     drawer.classList.toggle("is-open", isOpen);
     drawer.setAttribute("aria-hidden", String(!isOpen));
+    behindDrawer.forEach((el) => {
+      el.inert = isOpen;
+    });
     document.body.style.overflow = isOpen ? "hidden" : "";
+    if (isOpen) {
+      drawer.querySelector("a")?.focus();
+    } else if (restoreFocus) {
+      toggle.focus();
+    }
   }
 
   toggle.addEventListener("click", () => {
@@ -541,9 +698,13 @@ function setupMobileMenu() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && drawer.classList.contains("is-open")) {
-      setOpen(false);
-      toggle.focus();
+      setOpen(false, { restoreFocus: true });
     }
+  });
+
+  // Si se rota la pantalla o se agranda la ventana con el drawer abierto, se cierra y libera el scroll.
+  desktop.addEventListener("change", (e) => {
+    if (e.matches) setOpen(false);
   });
 }
 
@@ -599,6 +760,18 @@ function setupScrollReveal() {
   elements.forEach((el) => observer.observe(el));
 }
 
+function setupMarqueePause() {
+  const btn = document.getElementById("marquee-toggle");
+  const wrap = document.querySelector(".marquee-wrap");
+  if (!btn || !wrap) return;
+
+  btn.addEventListener("click", () => {
+    const paused = btn.getAttribute("aria-pressed") !== "true";
+    btn.setAttribute("aria-pressed", String(paused));
+    wrap.classList.toggle("is-paused", paused);
+  });
+}
+
 /* ==========================================================================
    Eventos delegados & Inicialización
    ========================================================================== */
@@ -611,6 +784,10 @@ function setupEventListeners() {
     state.activeCategory = btn.dataset.category;
     renderCategoryFilters();
     renderMenu();
+    // Los botones se re-pintan: se devuelve el foco al activo y se anuncia el resultado.
+    filterContainer.querySelector('[aria-pressed="true"]')?.focus();
+    const count = document.querySelectorAll("#menu-grid .product-card").length;
+    announce(`${count} ${count === 1 ? "producto" : "productos"} en ${state.activeCategory}`);
   });
 
   // Botones Agregar en menú y promociones
@@ -654,6 +831,15 @@ function setupEventListeners() {
       });
     });
 
+  // Limpia el error de un campo en cuanto la persona vuelve a escribir
+  [
+    ["customer-name", "customer-name-error"],
+    ["customer-address", "customer-address-error"],
+  ].forEach(([inputId, errorId]) => {
+    const input = document.getElementById(inputId);
+    input?.addEventListener("input", () => setFieldError(input, errorId, ""));
+  });
+
   // Envío de pedido
   document
     .getElementById("checkout-form")
@@ -665,14 +851,14 @@ function setupWhatsAppScrollBehavior() {
   if (!waBtn) return;
 
   // Debe coincidir con el breakpoint del CSS (icono circular por debajo de 900px)
-  const COMPACT_MAX_WIDTH = 900;
+  const isWide = window.matchMedia("(min-width: 900px)");
 
   let lastY = window.scrollY;
   let stopTimer = null;
   const visibleSections = new Set();
 
   function syncWhatsAppVisibility(hiddenByScroll) {
-    if (window.innerWidth >= COMPACT_MAX_WIDTH) {
+    if (isWide.matches) {
       waBtn.classList.remove("is-hidden-scroll", "is-hidden-area");
       return;
     }
@@ -707,7 +893,7 @@ function setupWhatsAppScrollBehavior() {
   window.addEventListener(
     "scroll",
     () => {
-      if (window.innerWidth >= COMPACT_MAX_WIDTH) {
+      if (isWide.matches) {
         syncWhatsAppVisibility(false);
         return;
       }
@@ -736,5 +922,6 @@ document.addEventListener("DOMContentLoaded", () => {
   setupFaqAccordion();
   setupEventListeners();
   setupScrollReveal();
+  setupMarqueePause();
   setupWhatsAppScrollBehavior();
 });
